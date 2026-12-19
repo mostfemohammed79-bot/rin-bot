@@ -51,7 +51,15 @@ def gemini(model, contents, timeout=40):
         "generationConfig": {"temperature": 1.0, "maxOutputTokens": 400, "topP": 0.95},
     }
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={GEMINI}"
-    d = http_json(url, body, timeout=timeout)
+    try:
+        d = http_json(url, body, timeout=timeout)
+    except urllib.error.HTTPError as e:
+        detail = ""
+        try:
+            detail = e.read().decode()[:400]
+        except Exception:
+            pass
+        raise RuntimeError("gemini %s -> %s %s" % (model, e.code, detail))
     cand = d["candidates"][0]
     parts = cand.get("content", {}).get("parts", [])
     text = "".join(p.get("text", "") for p in parts).strip()
@@ -128,6 +136,12 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path.startswith("/health") or self.path == "/":
             return self._send(200, b"rin alive")
+        if self.path.startswith("/selftest") and SECRET in self.path:
+            try:
+                out = gemini(MODEL, [{"role": "user", "parts": [{"text": "قول جملة واحدة بالعامية المصرية"}]}], timeout=30)
+                return self._send(200, json.dumps({"ok": True, "model": MODEL, "key_len": len(GEMINI), "reply": out}, ensure_ascii=False).encode(), "application/json")
+            except Exception as e:
+                return self._send(200, json.dumps({"ok": False, "model": MODEL, "key_len": len(GEMINI), "error": str(e)[:600]}, ensure_ascii=False).encode(), "application/json")
         if self.path.startswith("/debug/last") and SECRET in self.path:
             return self._send(200, json.dumps(LOG[-10:], ensure_ascii=False).encode(), "application/json")
         return self._send(404, b"no")
@@ -159,6 +173,6 @@ def set_webhook():
         log("setWebhook failed:", repr(e)[:300])
 
 if __name__ == "__main__":
-    log("starting; model", MODEL, "owner", OWNER or "(any)")
+    log("starting; model", MODEL, "owner", OWNER or "(any)", "gemini_key_len", len(GEMINI), "token_len", len(TOKEN))
     threading.Thread(target=set_webhook, daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
