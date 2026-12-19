@@ -1,4 +1,4 @@
-import json, os, threading, time, urllib.request, urllib.error
+import hashlib, json, os, threading, time, urllib.request, urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 TOKEN = os.environ.get("BOT_TOKEN", "")
@@ -12,6 +12,7 @@ BASE_URL = os.environ.get("RENDER_EXTERNAL_URL", "").rstrip("/")
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SYSTEM_PROMPT = open(os.path.join(HERE, "prompt.txt"), encoding="utf-8").read().strip()
+PROMPT_SHA = hashlib.sha256(SYSTEM_PROMPT.encode("utf-8")).hexdigest()[:10]
 HIST_FILE = os.environ.get("HIST_FILE", "/tmp/rin_history.json")
 MAX_TURNS = 20
 LOG = []
@@ -86,7 +87,7 @@ def reply_for(chat_id, text):
     save_hist()
     return out
 
-GREETING = "أهلاً بيك. أنا رين. خد راحتك، بس من غير لف ودوران — عايز إيه؟"
+GREETING = "أهلاً بيك! أنا رين. وحشتني والله 😊 عملت إيه النهاردة؟"
 
 def handle(update):
     msg = update.get("message") or update.get("edited_message") or {}
@@ -112,7 +113,7 @@ def handle(update):
     elif text == "/reset":
         HIST.pop(str(chat_id), None)
         save_hist()
-        out = "مسحت كل حاجة. نبدأ من جديد."
+        out = "مسحت كل حاجة. يلا نبدأ من الأول، احكيلي عن يومك."
     else:
         out = reply_for(chat_id, text)
     if not out:
@@ -136,6 +137,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path.startswith("/health") or self.path == "/":
             return self._send(200, b"rin alive")
+        if self.path.startswith("/version") and SECRET in self.path:
+            return self._send(200, json.dumps({"prompt_sha": PROMPT_SHA, "prompt_chars": len(SYSTEM_PROMPT), "model": MODEL, "greeting": GREETING}, ensure_ascii=False).encode(), "application/json")
         if self.path.startswith("/selftest") and SECRET in self.path:
             try:
                 out = gemini(MODEL, [{"role": "user", "parts": [{"text": "قول جملة واحدة بالعامية المصرية"}]}], timeout=30)
